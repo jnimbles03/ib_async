@@ -1161,21 +1161,28 @@ class Wrapper:
             self._logger.error(f"tickByTickBidAsk: Unknown reqId: {reqId}")
             return
 
-        if bidPrice != ticker.bid:
+        # Zero and negative prices are valid quotes (e.g. futures, spreads);
+        # IBKR marks a missing side only with price -1 together with size 0.
+        bid = self.defaultEmptyPrice if bidPrice == -1 and bidSize == 0 else bidPrice
+        ask = self.defaultEmptyPrice if askPrice == -1 and askSize == 0 else askPrice
+        bidSz = self.defaultEmptySize if bidSize == 0 else bidSize
+        askSz = self.defaultEmptySize if askSize == 0 else askSize
+
+        if bid != ticker.bid:
             ticker.prevBid = ticker.bid
-            ticker.bid = bidPrice if bidPrice > 0 else self.defaultEmptyPrice
+            ticker.bid = bid
 
-        if bidSize != ticker.bidSize:
+        if bidSz != ticker.bidSize:
             ticker.prevBidSize = ticker.bidSize
-            ticker.bidSize = bidSize if bidSize > 0 else self.defaultEmptySize
+            ticker.bidSize = bidSz
 
-        if askPrice != ticker.ask:
+        if ask != ticker.ask:
             ticker.prevAsk = ticker.ask
-            ticker.ask = askPrice if askPrice > 0 else self.defaultEmptyPrice
+            ticker.ask = ask
 
-        if askSize != ticker.askSize:
+        if askSz != ticker.askSize:
             ticker.prevAskSize = ticker.askSize
-            ticker.askSize = askSize if askSize > 0 else self.defaultEmptySize
+            ticker.askSize = askSz
 
         tick = TickByTickBidAsk(
             self.lastTime, bidPrice, askPrice, bidSize, askSize, tickAttribBidAsk
