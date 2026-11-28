@@ -2350,7 +2350,7 @@ class IB:
         future = self.wrapper.startReq(reqId, contract, container=bars)
         if keepUpToDate:
             self.wrapper.startSubscription(reqId, bars, contract)
-        end = util.formatIBDatetime(endDateTime)
+        end = util.formatIBDatetime(endDateTime, self.TimezoneTWS)
         self.client.reqHistoricalData(
             reqId,
             contract,
@@ -2382,7 +2382,7 @@ class IB:
     ) -> Awaitable[HistoricalSchedule]:
         reqId = self.client.getReqId()
         future = self.wrapper.startReq(reqId, contract)
-        end = util.formatIBDatetime(endDateTime)
+        end = util.formatIBDatetime(endDateTime, self.TimezoneTWS)
         self.client.reqHistoricalData(
             reqId,
             contract,
@@ -2411,8 +2411,8 @@ class IB:
     ) -> Awaitable[list]:
         reqId = self.client.getReqId()
         future = self.wrapper.startReq(reqId, contract)
-        start = util.formatIBDatetime(startDateTime)
-        end = util.formatIBDatetime(endDateTime)
+        start = util.formatIBDatetime(startDateTime, self.TimezoneTWS)
+        end = util.formatIBDatetime(endDateTime, self.TimezoneTWS)
         self.client.reqHistoricalTicks(
             reqId,
             contract,
@@ -2579,8 +2579,8 @@ class IB:
         reqId = self.client.getReqId()
 
         future = self.wrapper.startReq(reqId)
-        start = util.formatIBDatetime(startDateTime)
-        end = util.formatIBDatetime(endDateTime)
+        start = util.formatIBDatetime(startDateTime, self.TimezoneTWS)
+        end = util.formatIBDatetime(endDateTime, self.TimezoneTWS)
         self.client.reqHistoricalNews(
             reqId, conId, providerCodes, start, end, totalResults, historicalNewsOptions
         )
