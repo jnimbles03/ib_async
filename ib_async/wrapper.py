@@ -922,15 +922,18 @@ class Wrapper:
 
     def historicalDataUpdate(self, reqId: int, bar: BarData):
         bars = self.reqId2Subscriber.get(reqId)
-        if not bars:
+        if bars is None:
             return
 
         bar.date = parseIBDatetime(bar.date)  # type: ignore
-        lastDate = bars[-1].date
-        if bar.date < lastDate:
-            return
+        if bars:
+            lastDate = bars[-1].date
+            if bar.date < lastDate:
+                return
+            hasNewBar = bar.date > lastDate
+        else:
+            hasNewBar = True
 
-        hasNewBar = len(bars) == 0 or bar.date > lastDate
         if hasNewBar:
             bars.append(bar)
         elif bars[-1] != bar:
