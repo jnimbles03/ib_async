@@ -67,6 +67,7 @@ from ib_async.util import (
     UNSET_INTEGER,
     dataclassAsDict,
     dataclassUpdate,
+    formatIBDatetime,
     getLoop,
     globalErrorEvent,
     parseIBDatetime,
@@ -1710,7 +1711,7 @@ class Wrapper:
                 self.ib.client.reqHistoricalData(
                     reqId,
                     bars.contract,
-                    bars.endDateTime,
+                    formatIBDatetime(bars.endDateTime, self.ib.TimezoneTWS),
                     bars.durationStr,
                     bars.barSizeSetting,
                     bars.whatToShow,

@@ -571,23 +571,31 @@ def useQt(qtLib: str = "PyQt5", period: float = 0.01):
     qt_step()
 
 
-def formatIBDatetime(t: dt.date | dt.datetime | str | None) -> str:
-    """Format date or datetime to string that IB uses."""
-    if not t:
-        s = ""
-    elif isinstance(t, dt.datetime):
-        # convert to UTC timezone
-        t = t.astimezone(tz=dt.timezone.utc)
-        s = t.strftime("%Y%m%d %H:%M:%S UTC")
-    elif isinstance(t, dt.date):
-        t = dt.datetime(t.year, t.month, t.day, 23, 59, 59).astimezone(
-            tz=dt.timezone.utc
-        )
-        s = t.strftime("%Y%m%d %H:%M:%S UTC")
-    else:
-        s = t
+def formatIBDatetime(
+    t: dt.date | dt.datetime | str | None,
+    tz: str | dt.tzinfo | None = None,
+) -> str:
+    """
+    Format date or datetime to string that IB uses.
 
-    return s
+    Args:
+        t: Value to format. A naive datetime is taken to be in ``tz``
+            and a date is taken to mean 23:59:59 of that day in ``tz``.
+            An aware datetime keeps its instant. Strings are unchanged.
+        tz: Timezone (name or tzinfo) of naive values, normally
+            ``IB.TimezoneTWS``. When empty the local system timezone is used.
+    """
+    if not t:
+        return ""
+    if not isinstance(t, dt.date):
+        return t
+    if not isinstance(t, dt.datetime):
+        t = dt.datetime(t.year, t.month, t.day, 23, 59, 59)
+    if t.utcoffset() is None and tz:
+        zone = tz if isinstance(tz, dt.tzinfo) else ZoneInfo(str(tz))
+        t = t.replace(tzinfo=zone)
+    t = t.astimezone(tz=dt.timezone.utc)
+    return t.strftime("%Y%m%d %H:%M:%S UTC")
 
 
 def parseIBDatetime(s: str) -> dt.date | dt.datetime:
