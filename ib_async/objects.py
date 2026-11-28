@@ -76,11 +76,11 @@ class Execution:
 @dataclass
 class CommissionReport:
     execId: str = ""
-    commission: float = 0.0
+    commission: float = UNSET_DOUBLE
     currency: str = ""
-    realizedPNL: float = 0.0
-    yield_: float = 0.0
-    yieldRedemptionDate: int = 0
+    realizedPNL: float = UNSET_DOUBLE
+    yield_: float = UNSET_DOUBLE
+    yieldRedemptionDate: int = UNSET_INTEGER
 
 
 @dataclass
@@ -184,7 +184,7 @@ class PnLSingle:
     dailyPnL: float = nan
     unrealizedPnL: float = nan
     realizedPnL: float = nan
-    position: int = 0
+    position: float = 0
     value: float = nan
 
 

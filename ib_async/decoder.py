@@ -32,7 +32,7 @@ from .objects import (
     TickAttribLast,
 )
 from .order import Order, OrderComboLeg, OrderCondition, OrderState
-from .util import UNSET_DOUBLE, ZoneInfo, parseIBDatetime
+from .util import UNSET_DOUBLE, UNSET_INTEGER, ZoneInfo, parseIBDatetime
 from .wrapper import Wrapper
 
 
@@ -122,10 +122,8 @@ class Decoder:
             91: self.wrap("rerouteMktDataReq", [int, int, str], skip=1),
             92: self.wrap("rerouteMktDepthReq", [int, int, str], skip=1),
             93: self.marketRule,
-            94: self.wrap("pnl", [int, float, float, float], skip=1),
-            95: self.wrap(
-                "pnlSingle", [int, float, float, float, float, float], skip=1
-            ),
+            94: self.pnl,
+            95: self.pnlSingle,
             96: self.historicalTicks,
             97: self.historicalTicksBidAsk,
             98: self.historicalTicksLast,
@@ -585,12 +583,34 @@ class Decoder:
         self.wrapper.commissionReport(
             CommissionReport(
                 execId,
-                float(commission or 0),
+                float(commission or UNSET_DOUBLE),
                 currency,
-                float(realizedPNL or 0),
-                float(yield_ or 0),
-                int(yieldRedemptionDate or 0),
+                float(realizedPNL or UNSET_DOUBLE),
+                float(yield_ or UNSET_DOUBLE),
+                int(yieldRedemptionDate or UNSET_INTEGER),
             )
+        )
+
+    def pnl(self, fields):
+        reqId, dailyPnL, unrealizedPnL, realizedPnL = fields[1:5]
+
+        self.wrapper.pnl(
+            int(reqId),
+            float(dailyPnL or UNSET_DOUBLE),
+            float(unrealizedPnL or UNSET_DOUBLE),
+            float(realizedPnL or UNSET_DOUBLE),
+        )
+
+    def pnlSingle(self, fields):
+        reqId, pos, dailyPnL, unrealizedPnL, realizedPnL, value = fields[1:7]
+
+        self.wrapper.pnlSingle(
+            int(reqId),
+            float(pos or 0),
+            float(dailyPnL or UNSET_DOUBLE),
+            float(unrealizedPnL or UNSET_DOUBLE),
+            float(realizedPnL or UNSET_DOUBLE),
+            float(value or UNSET_DOUBLE),
         )
 
     def position(self, fields):
