@@ -682,6 +682,10 @@ class Wrapper:
             if float(orderState.initMarginChange) != UNSET_DOUBLE:
                 self._endReq(order.orderId, orderState)
         else:
+            # ignore '?' values in the order
+            order = Order(
+                **{k: v for k, v in dataclassAsDict(order).items() if v != "?"}
+            )
             key = self.orderKey(order.clientId, order.orderId, order.permId)
             trade = self.trades.get(key)
             if trade:
@@ -691,11 +695,16 @@ class Wrapper:
                 trade.order.auxPrice = order.auxPrice
                 trade.order.orderType = order.orderType
                 trade.order.orderRef = order.orderRef
+                # A later modify sends the whole local order, so risk limits
+                # changed at the broker (e.g. in TWS) must replace stale ones.
+                trade.order.tif = order.tif
+                trade.order.outsideRth = order.outsideRth
+                trade.order.goodAfterTime = order.goodAfterTime
+                trade.order.goodTillDate = order.goodTillDate
+                trade.order.conditions = list(order.conditions)
+                trade.order.conditionsIgnoreRth = order.conditionsIgnoreRth
+                trade.order.conditionsCancelOrder = order.conditionsCancelOrder
             else:
-                # ignore '?' values in the order
-                order = Order(
-                    **{k: v for k, v in dataclassAsDict(order).items() if v != "?"}
-                )
                 contract = Contract.recreate(contract)
                 orderStatus = OrderStatus(orderId=orderId, status=orderState.status)
                 trade = Trade(contract, order, orderStatus, [], [])
