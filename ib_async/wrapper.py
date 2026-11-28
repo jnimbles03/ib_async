@@ -648,7 +648,7 @@ class Wrapper:
     def pnlSingle(
         self,
         reqId: int,
-        pos: int,
+        pos: float,
         dailyPnL: float,
         unrealizedPnL: float,
         realizedPnL: float,
@@ -845,12 +845,6 @@ class Wrapper:
         self._endReq(reqId)
 
     def commissionReport(self, commissionReport: CommissionReport):
-        if commissionReport.yield_ == UNSET_DOUBLE:
-            commissionReport.yield_ = 0.0
-
-        if commissionReport.realizedPNL == UNSET_DOUBLE:
-            commissionReport.realizedPNL = 0.0
-
         fill = self.fills.get(commissionReport.execId)
         if fill:
             report = dataclassUpdate(fill.commissionReport, commissionReport)
