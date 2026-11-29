@@ -4,6 +4,7 @@ import asyncio
 import copy
 import datetime
 import logging
+import math
 import time
 from collections.abc import Awaitable, Iterator
 from enum import Flag, auto
@@ -76,6 +77,75 @@ StartupFetchALL = (
     | StartupFetch.SUB_ACCOUNT_UPDATES
     | StartupFetch.EXECUTIONS
 )
+
+
+def _normRight(right: str) -> str:
+    right = (right or "").upper()
+    return {"CALL": "C", "PUT": "P"}.get(right, right)
+
+
+def _datePart(value: str) -> str:
+    parts = (value or "").replace("-", " ").split()
+    return parts[0] if parts else ""
+
+
+def _detailsMatchRequest(contract: Contract, details: ContractDetails) -> bool:
+    """Check that every field set on the requested ``contract`` agrees with
+    the contract in ``details``.
+
+    Empty requested fields are allowed to be filled in from the broker and a
+    requested SMART exchange matches any venue. Anything else that differs
+    means the broker described a different instrument than was asked for.
+    """
+    c = details.contract
+    if c is None:
+        return False
+
+    if contract.conId and contract.conId != c.conId:
+        return False
+
+    for name in ("secType", "symbol", "currency", "localSymbol", "tradingClass"):
+        want = getattr(contract, name)
+        if want and want.upper() != (getattr(c, name) or "").upper():
+            return False
+
+    exchange = (contract.exchange or "").upper()
+    if exchange and exchange != "SMART" and exchange != (c.exchange or "").upper():
+        return False
+
+    if contract.strike and not (
+        c.strike and math.isclose(contract.strike, c.strike, rel_tol=1e-9)
+    ):
+        return False
+
+    right = _normRight(contract.right)
+    if right and right != "?" and right != _normRight(c.right):
+        return False
+
+    if contract.multiplier:
+        try:
+            sameMultiplier = float(contract.multiplier) == float(c.multiplier)
+        except ValueError:
+            sameMultiplier = contract.multiplier == c.multiplier
+        if not sameMultiplier:
+            return False
+
+    wantDate = _datePart(contract.lastTradeDateOrContractMonth)
+    if wantDate:
+        haveDate = _datePart(c.lastTradeDateOrContractMonth)
+        if len(wantDate) == 6:
+            # a contract month can differ from the month of the last trade
+            # date (e.g. energy futures), so prefer the reported contract month
+            if details.contractMonth:
+                sameDate = wantDate == details.contractMonth
+            else:
+                sameDate = haveDate.startswith(wantDate)
+        else:
+            sameDate = wantDate == haveDate
+        if not sameDate:
+            return False
+
+    return True
 
 
 class IB:
@@ -2118,47 +2188,46 @@ class IB:
         immediately.
 
         Note: return value has elements in same position as input request. If a contract
-              cannot be qualified (bad values, ambiguous), the return value for the contract
-              position in the result is None.
+              cannot be qualified (bad values, ambiguous, or the broker only returned
+              contracts that differ from a field set in the request), the return value
+              for the contract position in the result is None.
         """
         detailsLists = await asyncio.gather(
             *[self.reqContractDetailsAsync(c) for c in contracts]
         )
-
-        # self._logger.warning(f"Got details: {detailsLists=}")
 
         result: list[Contract | list[Contract | None] | None] = []
         for contract, detailsList in zip(contracts, detailsLists):
             if not detailsList:
                 self._logger.warning(f"Unknown contract: {contract}")
                 result.append(None)
-            elif len(detailsList) > 1:
-                # BUG FIX:
-                #  - IBKR is returning EC _and_ FOP contracts for only FOP requests,
-                #    which is clearly incorrect, so now if an input request has `secType`
-                #    defined, we only return matching `secType` contracts.
-                if contract.secType:
-                    possibles = [
-                        details.contract
-                        for details in detailsList
-                        if contract.secType == details.contract.secType  # type: ignore
-                    ]
+                continue
 
-                    # if our match instrument type filter resolved to only _one_ matching
-                    # contract, then we found a single usable result to add.
-                    if len(possibles) == 1:
-                        c = possibles[0]
-                        if contract.exchange == "SMART":
-                            # Allow contracts to become more generic if SMART requested as input
-                            c.exchange = contract.exchange  # type: ignore
+            # IBKR can return contracts that differ from the request (for example
+            # EC _and_ FOP contracts for a FOP request), so only contracts that
+            # agree with every field set in the request are candidates.
+            possibles: list[Contract | None] = [
+                details.contract
+                for details in detailsList
+                if _detailsMatchRequest(contract, details)
+            ]
 
-                        util.dataclassUpdate(contract, c)
-                        result.append(contract)
-                        continue
+            if not possibles:
+                self._logger.warning(
+                    f"No matching contract for {contract}, broker returned "
+                    f"{[details.contract for details in detailsList]}"
+                )
+                result.append(None)
+            elif len(possibles) == 1:
+                c = possibles[0]
+                assert c
+                if contract.exchange.upper() == "SMART":
+                    # overwriting 'SMART' exchange can create invalid contract
+                    util.dataclassUpdate(contract, c, exchange=contract.exchange)
                 else:
-                    # else, return all matches if no specific secType requested
-                    possibles = [details.contract for details in detailsList]
-
+                    util.dataclassUpdate(contract, c)
+                result.append(contract)
+            else:
                 self._logger.warning(
                     f"Ambiguous contract: {contract}, possibles are {possibles}"
                 )
@@ -2167,15 +2236,6 @@ class IB:
                     result.append(possibles)
                 else:
                     result.append(None)
-            else:
-                c = detailsList[0].contract
-                assert c
-                if contract.exchange == "SMART":
-                    # overwriting 'SMART' exchange can create invalid contract
-                    c.exchange = contract.exchange
-
-                util.dataclassUpdate(contract, c)
-                result.append(contract)
 
         return result
 
