@@ -367,18 +367,21 @@ class OptionComputation:
     theta: float | None = None
     undPrice: float | None = None
 
+    # A greek of None is unknown, not zero: any arithmetic involving it
+    # yields None so a missing leg cannot silently drop out of a combination.
+
     def __add__(self, other: OptionComputation) -> OptionComputation:
         if not isinstance(other, self.__class__):
             raise TypeError(f"Cannot add {type(self)} and {type(other)}")
 
         return self.__class__(
             tickAttrib=0,
-            impliedVol=(self.impliedVol or 0) + (other.impliedVol or 0),
-            delta=(self.delta or 0) + (other.delta or 0),
-            optPrice=(self.optPrice or 0) + (other.optPrice or 0),
-            gamma=(self.gamma or 0) + (other.gamma or 0),
-            vega=(self.vega or 0) + (other.vega or 0),
-            theta=(self.theta or 0) + (other.theta or 0),
+            impliedVol=_add(self.impliedVol, other.impliedVol),
+            delta=_add(self.delta, other.delta),
+            optPrice=_add(self.optPrice, other.optPrice),
+            gamma=_add(self.gamma, other.gamma),
+            vega=_add(self.vega, other.vega),
+            theta=_add(self.theta, other.theta),
             undPrice=self.undPrice,
         )
 
@@ -388,12 +391,12 @@ class OptionComputation:
 
         return self.__class__(
             tickAttrib=0,
-            impliedVol=(self.impliedVol or 0) - (other.impliedVol or 0),
-            delta=(self.delta or 0) - (other.delta or 0),
-            optPrice=(self.optPrice or 0) - (other.optPrice or 0),
-            gamma=(self.gamma or 0) - (other.gamma or 0),
-            vega=(self.vega or 0) - (other.vega or 0),
-            theta=(self.theta or 0) - (other.theta or 0),
+            impliedVol=_sub(self.impliedVol, other.impliedVol),
+            delta=_sub(self.delta, other.delta),
+            optPrice=_sub(self.optPrice, other.optPrice),
+            gamma=_sub(self.gamma, other.gamma),
+            vega=_sub(self.vega, other.vega),
+            theta=_sub(self.theta, other.theta),
             undPrice=self.undPrice,
         )
 
@@ -403,14 +406,32 @@ class OptionComputation:
 
         return self.__class__(
             tickAttrib=0,
-            impliedVol=(self.impliedVol or 0) * other,
-            delta=(self.delta or 0) * other,
-            optPrice=(self.optPrice or 0) * other,
-            gamma=(self.gamma or 0) * other,
-            vega=(self.vega or 0) * other,
-            theta=(self.theta or 0) * other,
+            impliedVol=_mul(self.impliedVol, other),
+            delta=_mul(self.delta, other),
+            optPrice=_mul(self.optPrice, other),
+            gamma=_mul(self.gamma, other),
+            vega=_mul(self.vega, other),
+            theta=_mul(self.theta, other),
             undPrice=self.undPrice,
         )
+
+
+def _add(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None:
+        return None
+    return a + b
+
+
+def _sub(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None:
+        return None
+    return a - b
+
+
+def _mul(a: float | None, b: float) -> float | None:
+    if a is None:
+        return None
+    return a * b
 
 
 @dataclass(slots=True, frozen=True)
