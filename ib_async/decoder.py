@@ -3,7 +3,7 @@
 import dataclasses
 import logging
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from .contract import (
     ComboLeg,
@@ -465,11 +465,24 @@ class Decoder:
 
         self.parse(c)
         self.parse(ex)
-        time = cast(datetime, parseIBDatetime(timeStr))
-        if not time.tzinfo:
+        time = parseIBDatetime(timeStr)
+        if not isinstance(time, datetime):
+            self.logger.error(
+                f"Dropping execution {ex.execId}: time {timeStr!r} has no clock time"
+            )
+            return
+
+        if time.tzinfo is None or time.utcoffset() is None:
+            # A naive datetime must never reach astimezone(), which would
+            # read the TWS clock as host-local time.
             tz = self.wrapper.ib.TimezoneTWS
-            if tz:
-                time = time.replace(tzinfo=ZoneInfo(str(tz)))
+            if not tz:
+                self.logger.error(
+                    f"Dropping execution {ex.execId}: time {timeStr!r} has no "
+                    "timezone and IB.TimezoneTWS is not set"
+                )
+                return
+            time = time.replace(tzinfo=ZoneInfo(str(tz)))
 
         ex.time = time.astimezone(self.wrapper.defaultTimezone)
         self.wrapper.execDetails(int(reqId), c, ex)
