@@ -147,7 +147,10 @@ class IB:
         MaxSyncedSubAccounts (int): Do not use sub-account updates
           if the number of sub-accounts exceeds this number (50 by default).
         TimezoneTWS (str): Specifies what timezone TWS (or gateway)
-          is using. The default is to assume local system timezone.
+          is using, as an IANA zone name such as ``"America/New_York"``.
+          It is required to interpret execution times that TWS sends
+          without a timezone; while it is empty, such executions are
+          dropped and an error is logged.
 
     Events:
         * ``connectedEvent`` ():
