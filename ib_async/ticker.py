@@ -261,12 +261,16 @@ class Ticker:
         return (dev != dev and value != value) or (value == dev)
 
     def hasBidAsk(self) -> bool:
-        """See if this ticker has a valid bid and ask."""
+        """
+        See if this ticker has a valid bid and ask.
+
+        A side is live when its price is set and its size is positive.
+        Zero and negative prices are real quotes for spreads and some indexes,
+        so a cleared side is recognized by its size, not its price.
+        """
         return (
-            self.bid != -1
-            and not self.isUnset(self.bid)
+            not self.isUnset(self.bid)
             and self.bidSize > 0
-            and self.ask != -1
             and not self.isUnset(self.ask)
             and self.askSize > 0
         )

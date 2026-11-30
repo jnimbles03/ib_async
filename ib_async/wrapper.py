@@ -1161,21 +1161,33 @@ class Wrapper:
             self._logger.error(f"tickByTickBidAsk: Unknown reqId: {reqId}")
             return
 
-        if bidPrice != ticker.bid:
+        # Zero and negative prices are real quotes for spreads and some indexes;
+        # only a side without size is empty.
+        if bidSize > 0:
+            bid, bidQty = bidPrice, bidSize
+        else:
+            bid, bidQty = self.defaultEmptyPrice, self.defaultEmptySize
+
+        if askSize > 0:
+            ask, askQty = askPrice, askSize
+        else:
+            ask, askQty = self.defaultEmptyPrice, self.defaultEmptySize
+
+        if bid != ticker.bid:
             ticker.prevBid = ticker.bid
-            ticker.bid = bidPrice if bidPrice > 0 else self.defaultEmptyPrice
+            ticker.bid = bid
 
-        if bidSize != ticker.bidSize:
+        if bidQty != ticker.bidSize:
             ticker.prevBidSize = ticker.bidSize
-            ticker.bidSize = bidSize if bidSize > 0 else self.defaultEmptySize
+            ticker.bidSize = bidQty
 
-        if askPrice != ticker.ask:
+        if ask != ticker.ask:
             ticker.prevAsk = ticker.ask
-            ticker.ask = askPrice if askPrice > 0 else self.defaultEmptyPrice
+            ticker.ask = ask
 
-        if askSize != ticker.askSize:
+        if askQty != ticker.askSize:
             ticker.prevAskSize = ticker.askSize
-            ticker.askSize = askSize if askSize > 0 else self.defaultEmptySize
+            ticker.askSize = askQty
 
         tick = TickByTickBidAsk(
             self.lastTime, bidPrice, askPrice, bidSize, askSize, tickAttribBidAsk
