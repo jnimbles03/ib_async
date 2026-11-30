@@ -656,6 +656,7 @@ class Decoder:
             n,
             *fields,
         ) = fields
+        underlyingConId = int(underlyingConId)
         n = int(n)
 
         expirations = fields[:n]
