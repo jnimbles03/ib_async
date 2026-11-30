@@ -1942,6 +1942,7 @@ class IB:
         else:
             self.client.cancelWshMetaData(reqId)
             self.wrapper.wshMetaReqId = 0
+            self.wrapper.cancelReq(reqId)
 
     def reqWshEventData(self, data: WshEventData):
         """
@@ -1970,6 +1971,7 @@ class IB:
         else:
             self.client.cancelWshEventData(reqId)
             self.wrapper.wshEventReqId = 0
+            self.wrapper.cancelReq(reqId)
 
     def getWshMetaData(self) -> str:
         """
@@ -2212,14 +2214,12 @@ class IB:
         return future
 
     def reqCurrentTimeAsync(self) -> Awaitable[datetime.datetime]:
-        future = self.wrapper.startReq("currentTime")
-        self.client.reqCurrentTime()
-        return future
+        return self.wrapper.startSerialReq("currentTime", self.client.reqCurrentTime)
 
     def reqAccountUpdatesAsync(self, account: str) -> Awaitable[None]:
-        future = self.wrapper.startReq("accountValues")
-        self.client.reqAccountUpdates(True, account)
-        return future
+        return self.wrapper.startSerialReq(
+            "accountValues", lambda: self.client.reqAccountUpdates(True, account)
+        )
 
     def reqAccountUpdatesMultiAsync(
         self, account: str, modelCode: str = ""
@@ -2261,19 +2261,15 @@ class IB:
         return future
 
     def reqOpenOrdersAsync(self) -> Awaitable[list[Trade]]:
-        future = self.wrapper.startReq("openOrders")
-        self.client.reqOpenOrders()
-        return future
+        return self.wrapper.startSerialReq("openOrders", self.client.reqOpenOrders)
 
     def reqAllOpenOrdersAsync(self) -> Awaitable[list[Trade]]:
-        future = self.wrapper.startReq("openOrders")
-        self.client.reqAllOpenOrders()
-        return future
+        return self.wrapper.startSerialReq("openOrders", self.client.reqAllOpenOrders)
 
     def reqCompletedOrdersAsync(self, apiOnly: bool) -> Awaitable[list[Trade]]:
-        future = self.wrapper.startReq("completedOrders")
-        self.client.reqCompletedOrders(apiOnly)
-        return future
+        return self.wrapper.startSerialReq(
+            "completedOrders", lambda: self.client.reqCompletedOrders(apiOnly)
+        )
 
     def reqExecutionsAsync(
         self, execFilter: ExecutionFilter | None = None
@@ -2285,9 +2281,7 @@ class IB:
         return future
 
     def reqPositionsAsync(self) -> Awaitable[list[Position]]:
-        future = self.wrapper.startReq("positions")
-        self.client.reqPositions()
-        return future
+        return self.wrapper.startSerialReq("positions", self.client.reqPositions)
 
     def reqContractDetailsAsync(
         self, contract: Contract
@@ -2313,9 +2307,11 @@ class IB:
     async def reqMarketRuleAsync(
         self, marketRuleId: int
     ) -> list[PriceIncrement] | None:
-        future = self.wrapper.startReq(f"marketRule-{marketRuleId}")
+        future = self.wrapper.startSerialReq(
+            f"marketRule-{marketRuleId}",
+            lambda: self.client.reqMarketRule(marketRuleId),
+        )
         try:
-            self.client.reqMarketRule(marketRuleId)
             await asyncio.wait_for(future, 1)
             return future.result()
         except asyncio.TimeoutError:
@@ -2446,9 +2442,9 @@ class IB:
         return future
 
     def reqMktDepthExchangesAsync(self) -> Awaitable[list[DepthMktDataDescription]]:
-        future = self.wrapper.startReq("mktDepthExchanges")
-        self.client.reqMktDepthExchanges()
-        return future
+        return self.wrapper.startSerialReq(
+            "mktDepthExchanges", self.client.reqMktDepthExchanges
+        )
 
     def reqHistogramDataAsync(
         self, contract: Contract, useRTH: bool, period: str
@@ -2492,9 +2488,9 @@ class IB:
         return future.result()
 
     def reqScannerParametersAsync(self) -> Awaitable[str]:
-        future = self.wrapper.startReq("scannerParams")
-        self.client.reqScannerParameters()
-        return future
+        return self.wrapper.startSerialReq(
+            "scannerParams", self.client.reqScannerParameters
+        )
 
     async def calculateImpliedVolatilityAsync(
         self,
@@ -2554,9 +2550,9 @@ class IB:
         return future
 
     def reqNewsProvidersAsync(self) -> Awaitable[list[NewsProvider]]:
-        future = self.wrapper.startReq("newsProviders")
-        self.client.reqNewsProviders()
-        return future
+        return self.wrapper.startSerialReq(
+            "newsProviders", self.client.reqNewsProviders
+        )
 
     def reqNewsArticleAsync(
         self, providerCode: str, articleId: str, newsArticleOptions: list[TagValue] = []
@@ -2592,8 +2588,9 @@ class IB:
             return None
 
     async def requestFAAsync(self, faDataType: int):
-        future = self.wrapper.startReq("requestFA")
-        self.client.requestFA(faDataType)
+        future = self.wrapper.startSerialReq(
+            "requestFA", lambda: self.client.requestFA(faDataType)
+        )
         try:
             await asyncio.wait_for(future, 4)
             return future.result()

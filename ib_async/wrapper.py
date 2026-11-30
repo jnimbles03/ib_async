@@ -1,9 +1,11 @@
 """Wrapper to handle incoming messages."""
 
 import asyncio
+import itertools
 import logging
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -294,6 +296,14 @@ class Wrapper:
     _results: dict[Any, Any] = field(init=False)
     """ _futures and _results are linked by key. """
 
+    _serialQueues: dict[str, deque] = field(init=False)
+    """ channel -> (future, send) of requests in order; the head is in flight. """
+
+    _serialKeys: dict[str, tuple] = field(init=False)
+    """ channel -> key of the request in flight on that channel. """
+
+    _serialIds: Any = field(init=False, default_factory=itertools.count)
+
     _logger: logging.Logger = field(
         default_factory=lambda: logging.getLogger("ib_async.wrapper")
     )
@@ -339,6 +349,8 @@ class Wrapper:
         self._timeout = 0
         self._futures = {}
         self._results = {}
+        self._serialQueues = {}
+        self._serialKeys = {}
         self.setTimeout(0)
 
     def setEventsDone(self):
@@ -360,7 +372,10 @@ class Wrapper:
 
     def connectionClosed(self):
         error = ConnectionError("Socket disconnect")
-        for future in self._futures.values():
+        futures = list(self._futures.values())
+        for queue in self._serialQueues.values():
+            futures += [future for future, _ in queue]
+        for future in futures:
             if not future.done():
                 future.set_exception(error)
 
@@ -372,6 +387,10 @@ class Wrapper:
         Start a new request and return the future that is associated
         with the key and container. The container is a list by default.
         """
+        pending = self._futures.get(key)
+        if pending is not None and not pending.done():
+            raise ValueError(f"Request {key!r} is already pending")
+
         future: asyncio.Future = asyncio.Future()
         self._futures[key] = future
         self._results[key] = container if container is not None else []
@@ -397,6 +416,68 @@ class Wrapper:
                     future.set_result(result)
                 else:
                     future.set_exception(result)
+
+    def cancelReq(self, key):
+        """Cancel the future of a request that will no longer be answered."""
+        future = self._futures.pop(key, None)
+        self._results.pop(key, None)
+        self._reqId2Contract.pop(key, None)
+        if future and not future.done():
+            future.cancel()
+
+    def startSerialReq(self, channel: str, send: Callable[[], None]) -> asyncio.Future:
+        """
+        Start a request whose replies carry no request id, so they can only
+        be matched to a request by arrival order. Requests on one channel
+        are sent one at a time: ``send`` is called once every earlier
+        request on the channel has received its end message. Each request
+        gets its own future and result list.
+        """
+        future: asyncio.Future = asyncio.Future()
+        queue = self._serialQueues.setdefault(channel, deque())
+        queue.append((future, send))
+        if len(queue) == 1:
+            self._sendSerialReq(channel)
+        return future
+
+    def _sendSerialReq(self, channel: str):
+        queue = self._serialQueues[channel]
+        while queue:
+            future, send = queue[0]
+            if not future.done():
+                key = (channel, next(self._serialIds))
+                self._futures[key] = future
+                self._results[key] = []
+                self._serialKeys[channel] = key
+                try:
+                    send()
+                    return
+                except Exception as exc:
+                    del self._serialKeys[channel]
+                    self._futures.pop(key, None)
+                    self._results.pop(key, None)
+                    if not future.done():
+                        future.set_exception(exc)
+            queue.popleft()
+        del self._serialQueues[channel]
+
+    def _serialResults(self, channel: str):
+        """Result list of the request in flight on the channel, or None."""
+        key = self._serialKeys.get(channel)
+        return None if key is None else self._results.get(key)
+
+    def _endSerialReq(self, channel: str, result=None, success=True):
+        """
+        Finish the request in flight on the channel and send the next one.
+        A request whose caller stopped waiting still holds the channel until
+        its end message arrives, so that message cannot finish a later request.
+        """
+        key = self._serialKeys.pop(channel, None)
+        if key is None:
+            return
+        self._endReq(key, result, success)
+        self._serialQueues[channel].popleft()
+        self._sendSerialReq(channel)
 
     def startTicker(self, reqId: int, contract: Contract, tickType: int | str):
         """
@@ -532,7 +613,7 @@ class Wrapper:
 
     def accountDownloadEnd(self, _account: str):
         # sent after updateAccountValue and updatePortfolio both finished
-        self._endReq("accountValues")
+        self._endSerialReq("accountValues")
 
     def accountUpdateMulti(
         self,
@@ -609,7 +690,7 @@ class Wrapper:
             positions[contract.conId] = position
 
         self._logger.info(f"position: {position}")
-        results = self._results.get("positions")
+        results = self._serialResults("positions")
 
         if results is not None:
             results.append(position)
@@ -617,7 +698,7 @@ class Wrapper:
         self.ib.positionEvent.emit(position)
 
     def positionEnd(self):
-        self._endReq("positions")
+        self._endSerialReq("positions")
 
     def positionMulti(
         self,
@@ -703,7 +784,7 @@ class Wrapper:
                 self._logger.info(f"openOrder: {trade}")
 
             self.permId2Trade.setdefault(order.permId, trade)
-            results = self._results.get("openOrders")
+            results = self._serialResults("openOrders")
 
             if results is None:
                 self.ib.openOrderEvent.emit(trade)
@@ -717,20 +798,22 @@ class Wrapper:
         self.ib.client.updateReqId(orderId + 1)
 
     def openOrderEnd(self):
-        self._endReq("openOrders")
+        self._endSerialReq("openOrders")
 
     def completedOrder(self, contract: Contract, order: Order, orderState: OrderState):
         contract = Contract.recreate(contract)
         orderStatus = OrderStatus(orderId=order.orderId, status=orderState.status)
         trade = Trade(contract, order, orderStatus, [], [])
-        self._results["completedOrders"].append(trade)
+        results = self._serialResults("completedOrders")
+        if results is not None:
+            results.append(trade)
 
         if order.permId not in self.permId2Trade:
             self.trades[order.permId] = trade
             self.permId2Trade[order.permId] = trade
 
     def completedOrdersEnd(self):
-        self._endReq("completedOrders")
+        self._endSerialReq("completedOrders")
 
     def orderStatus(
         self,
@@ -884,7 +967,7 @@ class Wrapper:
         self._endReq(reqId, contractDescriptions)
 
     def marketRule(self, marketRuleId: int, priceIncrements: list[PriceIncrement]):
-        self._endReq(f"marketRule-{marketRuleId}", priceIncrements)
+        self._endSerialReq(f"marketRule-{marketRuleId}", priceIncrements)
 
     def marketDataType(self, reqId: int, marketDataId: int):
         ticker = self.reqId2Ticker.get(reqId)
@@ -1293,7 +1376,7 @@ class Wrapper:
     def mktDepthExchanges(
         self, depthMktDataDescriptions: list[DepthMktDataDescription]
     ):
-        self._endReq("mktDepthExchanges", depthMktDataDescriptions)
+        self._endSerialReq("mktDepthExchanges", depthMktDataDescriptions)
 
     def updateMktDepth(
         self,
@@ -1415,7 +1498,7 @@ class Wrapper:
         self._endReq(reqId, data)
 
     def scannerParameters(self, xml: str):
-        self._endReq("scannerParams", xml)
+        self._endSerialReq("scannerParams", xml)
 
     def scannerData(
         self,
@@ -1472,7 +1555,7 @@ class Wrapper:
 
     def newsProviders(self, newsProviders: list[NewsProvider]):
         newsProviders = [NewsProvider(code=p.code, name=p.name) for p in newsProviders]
-        self._endReq("newsProviders", newsProviders)
+        self._endSerialReq("newsProviders", newsProviders)
 
     def tickNews(
         self,
@@ -1510,11 +1593,11 @@ class Wrapper:
         self.ib.newsBulletinEvent.emit(bulletin)
 
     def receiveFA(self, _faDataType: int, faXmlData: str):
-        self._endReq("requestFA", faXmlData)
+        self._endSerialReq("requestFA", faXmlData)
 
     def currentTime(self, time: int):
         dt = datetime.fromtimestamp(time, self.defaultTimezone)
-        self._endReq("currentTime", dt)
+        self._endSerialReq("currentTime", dt)
 
     def tickEFP(
         self,
