@@ -473,7 +473,7 @@ class TickBars(Op):
             bar.count += 1
         if bar.count == self._count:
             self.bars.updateEvent.emit(self.bars, True)
-            self.emit(self.bars)
+            self.emit(bar)
 
 
 class VolumeBars(Op):
@@ -500,4 +500,4 @@ class VolumeBars(Op):
             bar.count += 1
         if bar.volume >= self._volume:
             self.bars.updateEvent.emit(self.bars, True)
-            self.emit(self.bars)
+            self.emit(bar)
