@@ -434,8 +434,10 @@ class TimeBars(Op):
         self.bars = BarList()
 
     def on_source(self, time, price, size):
-        if not self.bars:
+        if not self.bars or not isNumber(price):
             return
+        if not isNumber(size):
+            size = 0
         bar = self.bars[-1]
 
         if isNan(bar.open):
@@ -476,6 +478,10 @@ class TickBars(Op):
         self.bars = BarList()
 
     def on_source(self, time, price, size):
+        if not isNumber(price):
+            return
+        if not isNumber(size):
+            size = 0
         if not self.bars or self.bars[-1].count == self._count:
             bar = Bar(time, price, price, price, price, size, 1)
             self.bars.append(bar)
@@ -503,6 +509,10 @@ class VolumeBars(Op):
         self.bars = BarList()
 
     def on_source(self, time, price, size):
+        if not isNumber(price):
+            return
+        if not isNumber(size):
+            size = 0
         if not self.bars or self.bars[-1].volume >= self._volume:
             bar = Bar(time, price, price, price, price, size, 1)
             self.bars.append(bar)
