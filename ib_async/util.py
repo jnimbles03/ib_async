@@ -4,6 +4,7 @@ import asyncio
 import datetime as dt
 import logging
 import math
+import numbers
 import signal
 import sys
 import time
@@ -269,6 +270,16 @@ def logToConsole(level=logging.INFO):
 def isNan(x: float) -> bool:
     """Not a number test."""
     return x != x
+
+
+def isNumber(x: Any) -> bool:
+    """
+    Test if x is a real number (nan included).
+
+    Configurable empty and unset sentinels (such as ``None``) are not numbers
+    and can't be compared or added to numbers.
+    """
+    return isinstance(x, numbers.Real)
 
 
 def formatSI(n: float) -> str:
