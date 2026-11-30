@@ -20,7 +20,7 @@ from ib_async.objects import (
     TickByTickMidPoint,
     TickData,
 )
-from ib_async.util import dataclassRepr, isNan
+from ib_async.util import dataclassRepr, isNan, isNumber
 
 nan = float("nan")
 
@@ -260,15 +260,30 @@ class Ticker:
         dev = self.defaults.unset
         return (dev != dev and value != value) or (value == dev)
 
+    def _isQuotePrice(self, price) -> bool:
+        return (
+            isNumber(price)
+            and not isNan(price)
+            and price != -1
+            and price != self.defaults.emptyPrice
+            and not self.isUnset(price)
+        )
+
+    def _isQuoteSize(self, size) -> bool:
+        return (
+            isNumber(size)
+            and size != self.defaults.emptySize
+            and not self.isUnset(size)
+            and size > 0
+        )
+
     def hasBidAsk(self) -> bool:
         """See if this ticker has a valid bid and ask."""
         return (
-            self.bid != -1
-            and not self.isUnset(self.bid)
-            and self.bidSize > 0
-            and self.ask != -1
-            and not self.isUnset(self.ask)
-            and self.askSize > 0
+            self._isQuotePrice(self.bid)
+            and self._isQuoteSize(self.bidSize)
+            and self._isQuotePrice(self.ask)
+            and self._isQuoteSize(self.askSize)
         )
 
     def midpoint(self) -> float:
@@ -286,7 +301,7 @@ class Ticker:
         * average of bid and ask (midpoint).
         """
         if self.hasBidAsk():
-            if self.bid <= self.last <= self.ask:
+            if isNumber(self.last) and self.bid <= self.last <= self.ask:
                 price = self.last
             else:
                 price = self.midpoint()
