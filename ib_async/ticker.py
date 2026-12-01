@@ -20,7 +20,7 @@ from ib_async.objects import (
     TickByTickMidPoint,
     TickData,
 )
-from ib_async.util import dataclassRepr, isNan
+from ib_async.util import dataclassRepr, isNan, isPositive
 
 nan = float("nan")
 
@@ -265,10 +265,10 @@ class Ticker:
         return (
             self.bid != -1
             and not self.isUnset(self.bid)
-            and self.bidSize > 0
+            and isPositive(self.bidSize)
             and self.ask != -1
             and not self.isUnset(self.ask)
-            and self.askSize > 0
+            and isPositive(self.askSize)
         )
 
     def midpoint(self) -> float:
@@ -286,7 +286,13 @@ class Ticker:
         * average of bid and ask (midpoint).
         """
         if self.hasBidAsk():
-            if self.bid <= self.last <= self.ask:
+            try:
+                lastInside = self.bid <= self.last <= self.ask
+            except TypeError:
+                # last may hold a non-numeric empty value (e.g. None)
+                lastInside = False
+
+            if lastInside:
                 price = self.last
             else:
                 price = self.midpoint()
