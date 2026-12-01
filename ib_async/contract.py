@@ -151,37 +151,53 @@ class Contract:
         """
         return bool(self.conId)
 
-    def __eq__(self, other):
-        return isinstance(other, Contract) and (
-            self.conId
-            and self.conId == other.conId
-            or util.dataclassAsDict(self) == util.dataclassAsDict(other)
-        )
+    def _identityKey(self) -> tuple | None:
+        """
+        Fields that identify the instrument, shared by ``__eq__`` and ``__hash__``.
 
-    def __hash__(self) -> int:
+        All bags share one conId and a CONTFUT shares the conId of its
+        front-month contract, so conId alone does not identify those.
+        Returns None for a non-bag contract without a conId.
+        """
         if self.secType == "BAG":
-            return hash(
-                tuple(
-                    [
-                        util.dataclassAsTuple(b)
-                        for b in sorted(self.comboLegs, key=lambda x: x.conId)
-                    ]
-                    + [self.symbol, self.exchange]
-                )
+            return (
+                "BAG",
+                self.symbol,
+                self.exchange,
+                tuple(sorted(util.dataclassAsTuple(leg) for leg in self.comboLegs)),
             )
 
-        if not self.isHashable():
+        if not self.conId:
+            return None
+
+        return (self.conId, self.secType == "CONTFUT")
+
+    def __eq__(self, other):
+        if not isinstance(other, Contract):
+            return False
+
+        key = self._identityKey()
+        otherKey = other._identityKey()
+        if key is None and otherKey is None:
+            return util.dataclassAsDict(self) == util.dataclassAsDict(other)
+
+        return key == otherKey
+
+    def __hash__(self) -> int:
+        key = self._identityKey()
+        if key is None:
             raise ValueError(
                 f"Contract {self} can't be hashed because no 'conId' value exists. Qualify contract to populate 'conId'."
             )
 
+        if self.secType == "BAG":
+            return hash(key)
+
         if self.secType == "CONTFUT":
             # CONTFUT gets the same conId as the front contract, invert it here
-            h = -self.conId
-        else:
-            h = self.conId
+            return -self.conId
 
-        return h
+        return self.conId
 
     def __repr__(self):
         attrs = util.dataclassNonDefaults(self)

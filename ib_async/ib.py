@@ -2152,7 +2152,7 @@ class IB:
                             # Allow contracts to become more generic if SMART requested as input
                             c.exchange = contract.exchange  # type: ignore
 
-                        util.dataclassUpdate(contract, c)
+                        self._updateQualified(contract, c)  # type: ignore
                         result.append(contract)
                         continue
                 else:
@@ -2174,10 +2174,17 @@ class IB:
                     # overwriting 'SMART' exchange can create invalid contract
                     c.exchange = contract.exchange
 
-                util.dataclassUpdate(contract, c)
+                self._updateQualified(contract, c)
                 result.append(contract)
 
         return result
+
+    @staticmethod
+    def _updateQualified(contract: Contract, details: Contract):
+        # contract details carry no combo legs, and a bag is identified by its legs
+        util.dataclassUpdate(
+            contract, details, comboLegs=details.comboLegs or contract.comboLegs
+        )
 
     async def reqTickersAsync(
         self, *contracts: Contract, regulatorySnapshot: bool = False
