@@ -139,6 +139,12 @@ class IB:
           blocking request to finish before raising ``asyncio.TimeoutError``.
           The default value of 0 will wait indefinitely.
           Note: This timeout is not used for the ``*Async`` methods.
+        WhatIfTimeout (float): Timeout (in seconds) for :meth:`.whatIfOrder`
+          and :meth:`.whatIfOrderAsync` to receive a margin report.
+          When it expires the last provisional order state (with the
+          margin fields unset) is returned, or ``asyncio.TimeoutError``
+          is raised if TWS sent no order state at all.
+          A value of 0 will wait indefinitely.
         RaiseRequestErrors (bool):
           Specifies the behaviour when certain API requests fail:
 
@@ -269,6 +275,7 @@ class IB:
     )
 
     RequestTimeout: float = 0
+    WhatIfTimeout: float = 2
     RaiseRequestErrors: bool = False
     MaxSyncedSubAccounts: int = 50
     TimezoneTWS: str = ""
@@ -2207,7 +2214,7 @@ class IB:
         whatIfOrder = copy.copy(order)
         whatIfOrder.whatIf = True
         reqId = self.client.getReqId()
-        future = self.wrapper.startReq(reqId, contract)
+        future = self.wrapper.startWhatIfReq(reqId, contract, self.WhatIfTimeout)
         self.client.placeOrder(reqId, contract, whatIfOrder)
         return future
 

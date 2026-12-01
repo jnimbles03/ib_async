@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import time
 from collections import defaultdict
 from contextlib import suppress
@@ -194,6 +195,27 @@ RT_VOLUME_TICK_MAP: Final[TickDict] = {
     77: "rtTradeVolume",
 }
 
+MARGIN_FIELDS: Final = (
+    "initMarginBefore",
+    "maintMarginBefore",
+    "equityWithLoanBefore",
+    "initMarginChange",
+    "maintMarginChange",
+    "equityWithLoanChange",
+    "initMarginAfter",
+    "maintMarginAfter",
+    "equityWithLoanAfter",
+)
+
+
+def _hasMargin(orderState: OrderState) -> bool:
+    """Whether any margin field holds a finite number (not blank or unset)."""
+    numeric = orderState.numeric()
+    return any(
+        value is not None and math.isfinite(value)
+        for value in (getattr(numeric, name) for name in MARGIN_FIELDS)
+    )
+
 
 class RequestError(Exception):
     """
@@ -294,6 +316,9 @@ class Wrapper:
     _results: dict[Any, Any] = field(init=False)
     """ _futures and _results are linked by key. """
 
+    _whatIfStates: dict[int, OrderState] = field(init=False)
+    """ Provisional order state of pending what-if requests, by reqId. """
+
     _logger: logging.Logger = field(
         default_factory=lambda: logging.getLogger("ib_async.wrapper")
     )
@@ -339,6 +364,7 @@ class Wrapper:
         self._timeout = 0
         self._futures = {}
         self._results = {}
+        self._whatIfStates = {}
         self.setTimeout(0)
 
     def setEventsDone(self):
@@ -397,6 +423,30 @@ class Wrapper:
                     future.set_result(result)
                 else:
                     future.set_exception(result)
+
+    def startWhatIfReq(self, reqId: int, contract: Contract, timeout: float):
+        """
+        Start a what-if request that ends after ``timeout`` seconds
+        (0 means no timeout) if no margin report has arrived by then.
+        """
+        future = self.startReq(reqId, contract)
+        if timeout:
+            handle = future.get_loop().call_later(timeout, self._endWhatIfReq, reqId)
+            future.add_done_callback(lambda _: handle.cancel())
+        future.add_done_callback(lambda _: self._whatIfStates.pop(reqId, None))
+        return future
+
+    def _endWhatIfReq(self, reqId: int):
+        provisional = self._whatIfStates.pop(reqId, None)
+        self._results.pop(reqId, None)
+        if provisional:
+            self._endReq(reqId, provisional)
+        else:
+            self._endReq(
+                reqId,
+                asyncio.TimeoutError(f"No what-if order state for reqId {reqId}"),
+                success=False,
+            )
 
     def startTicker(self, reqId: int, contract: Contract, tickType: int | str):
         """
@@ -679,8 +729,14 @@ class Wrapper:
         """
         if order.whatIf:
             # response to whatIfOrder
-            if float(orderState.initMarginChange) != UNSET_DOUBLE:
-                self._endReq(order.orderId, orderState)
+            reqId = order.orderId
+            if _hasMargin(orderState):
+                self._results.pop(reqId, None)
+                self._endReq(reqId, orderState)
+            elif reqId in self._futures:
+                # TWS can send a provisional state with every margin field
+                # unset before the real one; keep it in case nothing follows.
+                self._whatIfStates[reqId] = orderState
         else:
             key = self.orderKey(order.clientId, order.orderId, order.permId)
             trade = self.trades.get(key)
