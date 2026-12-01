@@ -197,6 +197,11 @@ class Decoder:
             elif typ is bool:
                 setattr(obj, field.name, bool(int(v)) if v else field.default)
 
+    @staticmethod
+    def parseDouble(field: str) -> float:
+        """Parse a double field, where an empty field means unset."""
+        return float(field) if field else UNSET_DOUBLE
+
     def priceSizeTick(self, fields):
         _, _, reqId, tickType, price, size, _ = fields
 
@@ -243,12 +248,12 @@ class Decoder:
         self.parse(c)
         self.wrapper.updatePortfolio(
             c,
-            float(position),
-            float(marketPrice),
-            float(marketValue),
-            float(averageCost),
-            float(unrealizedPNL),
-            float(realizedPNL),
+            self.parseDouble(position),
+            self.parseDouble(marketPrice),
+            self.parseDouble(marketValue),
+            self.parseDouble(averageCost),
+            self.parseDouble(unrealizedPNL),
+            self.parseDouble(realizedPNL),
             accountName,
         )
 
