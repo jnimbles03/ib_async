@@ -69,6 +69,7 @@ from ib_async.util import (
     dataclassUpdate,
     getLoop,
     globalErrorEvent,
+    isPositive,
     parseIBDatetime,
 )
 
@@ -1015,7 +1016,8 @@ class Wrapper:
             # Workaround: for TICK-NYSE, it is valid to have price=-1, size=0 because it can float between -10,000 and 10,000
             #             and it also never reports a size. As a workaround, check if ticker.close exists as a proxy for "not TICK-NYSE"
             #             because TICK-NYSE never has open/close values populated.
-            if price == -1 and size == 0 and ticker.close > 0:
+            #             ticker.close may hold the configured empty value (e.g. None), which counts as missing.
+            if price == -1 and size == 0 and isPositive(ticker.close):
                 price = self.defaultEmptyPrice
                 size = self.defaultEmptySize
 

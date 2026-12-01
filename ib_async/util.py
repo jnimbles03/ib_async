@@ -271,6 +271,17 @@ def isNan(x: float) -> bool:
     return x != x
 
 
+def isPositive(x: Any) -> bool:
+    """
+    Greater than zero test that treats values which can't be ordered
+    against a number (such as a ``None`` empty value) as not positive.
+    """
+    try:
+        return bool(x > 0)
+    except TypeError:
+        return False
+
+
 def formatSI(n: float) -> str:
     """Format the integer or float n to 3 significant digits + SI prefix."""
     s = ""
