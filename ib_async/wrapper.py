@@ -228,10 +228,10 @@ class Wrapper:
     """ (account, tag, currency) -> AccountValue """
 
     portfolio: dict[str, dict[int, PortfolioItem]] = field(init=False)
-    """ account -> conId -> PortfolioItem """
+    """ account -> hash(Contract) -> PortfolioItem """
 
     positions: dict[str, dict[int, Position]] = field(init=False)
-    """ account -> conId -> Position """
+    """ account -> hash(Contract) -> Position """
 
     trades: dict[OrderKeyType, Trade] = field(init=False)
     """ (client, orderId) or permId -> Trade """
@@ -587,9 +587,9 @@ class Wrapper:
         portfolioItems = self.portfolio[account]
 
         if posSize == 0:
-            portfolioItems.pop(contract.conId, None)
+            portfolioItems.pop(hash(contract), None)
         else:
-            portfolioItems[contract.conId] = portfItem
+            portfolioItems[hash(contract)] = portfItem
 
         self._logger.info(f"updatePortfolio: {portfItem}")
         self.ib.updatePortfolioEvent.emit(portfItem)
@@ -603,10 +603,10 @@ class Wrapper:
 
         # if this updates position to 0 quantity, remove the position
         if posSize == 0:
-            positions.pop(contract.conId, None)
+            positions.pop(hash(contract), None)
         else:
             # else, add or replace the position in-place
-            positions[contract.conId] = position
+            positions[hash(contract)] = position
 
         self._logger.info(f"position: {position}")
         results = self._results.get("positions")
@@ -812,8 +812,7 @@ class Wrapper:
             key = self.orderKey(execution.clientId, execution.orderId, execution.permId)
             trade = self.trades.get(key)
 
-        # TODO: debug why spread contracts aren't fully detailed here. They have no legs in execDetails, but they do in orderStatus?
-        if trade and contract == trade.contract:
+        if trade and self._isTradeContract(contract, trade.contract):
             contract = trade.contract
         else:
             contract = Contract.recreate(contract)
@@ -840,6 +839,23 @@ class Wrapper:
 
         if not isLive:
             self._results[reqId].append(fill)
+
+    @staticmethod
+    def _isTradeContract(contract: Contract, tradeContract: Contract) -> bool:
+        """See if an execution's contract is the instrument of the trade it belongs to."""
+        if contract == tradeContract:
+            return True
+
+        # execDetails carries no combo legs (openOrder does), so a leg-less
+        # bag can only be checked against the trade's bag by its other fields
+        return (
+            contract.secType == "BAG"
+            and tradeContract.secType == "BAG"
+            and not contract.comboLegs
+            and contract.conId == tradeContract.conId
+            and contract.symbol == tradeContract.symbol
+            and contract.currency == tradeContract.currency
+        )
 
     def execDetailsEnd(self, reqId: int):
         self._endReq(reqId)
